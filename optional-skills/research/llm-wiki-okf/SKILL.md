@@ -1,15 +1,13 @@
 ---
-name: llm-wiki
+name: llm-wiki-okf
 description: "Karpathy's LLM Wiki: build/query interlinked markdown KB."
-version: 2.2.0
-author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+compatibility: "Any Agent Skills harness with file read/write and a shell with Python 3. Written for Pi and Claude Code."
 metadata:
-  hermes:
-    tags: [wiki, knowledge-base, research, notes, markdown, rag-alternative]
-    category: research
-    related_skills: [obsidian, arxiv]
+  version: "0.4.0"
+  upstream: "NousResearch/hermes-agent optional-skills/research/llm-wiki"
+  tags: "wiki, knowledge-base, research, notes, markdown, rag-alternative"
+  related_skills: "obsidian-markdown, obsidian-bases, defuddle"
 ---
 
 # Karpathy's LLM Wiki
@@ -37,7 +35,7 @@ Use this skill when the user:
 
 ## Wiki Location
 
-**Location:** Set via `WIKI_PATH` environment variable (e.g. in `${HERMES_HOME:-~/.hermes}/.env`).
+**Location:** Set via `WIKI_PATH` environment variable.
 
 If unset, defaults to `~/wiki`.
 
@@ -47,6 +45,18 @@ WIKI="${WIKI_PATH:-$HOME/wiki}"
 
 The wiki is just a directory of markdown files — open it in Obsidian, VS Code, or
 any editor. No database, no special tooling required.
+
+## OKF Fork
+
+This skill uses Hermes tool names. Use your harness's tool instead:
+
+| Hermes | Pi | Claude Code |
+|---|---|---|
+| `read_file` | `read` | `Read` |
+| `search_files` | `bash` with `grep` or `find` | `Bash` with `grep` or `find`; `Grep`, `Glob` if available |
+| `execute_code` | `bash` with `python3` | `Bash` with `python3` |
+| `write_file`, `patch` | `write`, `edit` | `Write`, `Edit` |
+| `web_extract` | none until feature 1.2: ask the user to paste or save the source | same as Pi |
 
 ## Architecture: Three Layers
 
