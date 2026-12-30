@@ -4,7 +4,7 @@ description: "Build, query or lint an LLM wiki. Use for any wiki question."
 license: MIT
 compatibility: "Any Agent Skills harness with file read/write and a shell with Python 3. Written for Pi and Claude Code."
 metadata:
-  version: "1.2.1"
+  version: "1.3"
   upstream: "NousResearch/hermes-agent optional-skills/research/llm-wiki"
   tags: "wiki, knowledge-base, research, notes, markdown, rag-alternative"
   related_skills: "obsidian-markdown, obsidian-bases, defuddle"

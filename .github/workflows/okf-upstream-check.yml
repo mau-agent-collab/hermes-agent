@@ -1,0 +1,64 @@
+name: okf-upstream-check
+
+# The only workflow the fork keeps active. It opens an issue when upstream changes the llm-wiki skill, and disables every other
+# workflow, because the fork inherits upstream's with each rebase. It never pushes.
+
+on:
+  schedule:
+    - cron: '37 4 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [okf]
+
+permissions:
+  contents: read
+  issues: write # upstream-sync, inherited-workflows and upstream-check-failed issues
+  actions: write # disable inherited workflows
+
+# Two runs at once could open the same issue twice.
+concurrency:
+  group: okf-upstream-check
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # with pipefail, which the default shell lacks
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          sparse-checkout: llm-wiki-okf-dev/scripts
+          persist-credentials: false
+
+      - name: Check upstream
+        timeout-minutes: 10 # on the step, so that a hanging run counts as failed and is reported
+        run: llm-wiki-okf-dev/scripts/check-upstream.sh --workflow | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # A job of its own, so that it also reports a checkout or a runner that failed.
+  report-failure:
+    needs: check
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open or update the issue
+        env:
+          BODY: "The upstream check failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          issues=repos/$GITHUB_REPOSITORY/issues label=upstream-check-failed
+          open=$(gh api "$issues?labels=$label&state=open" --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh api "$issues/$open/comments" -f body="$BODY" --silent
+          else
+            gh label create "$label" -R "$GITHUB_REPOSITORY" --color D93F0B --force
+            gh api "$issues" -f title="The weekly upstream check failed" -f body="$BODY" \
+              -f "labels[]=$label" -f "assignees[]=maubuschi" --silent
+          fi
