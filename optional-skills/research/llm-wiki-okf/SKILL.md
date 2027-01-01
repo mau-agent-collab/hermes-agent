@@ -2,9 +2,9 @@
 name: llm-wiki-okf
 description: "Build, query or lint an LLM wiki. Use for any wiki question."
 license: MIT
-compatibility: "Any Agent Skills harness with file read/write and a shell with Python 3. Written for Pi and Claude Code."
+compatibility: "Any Agent Skills harness with file read/write and a shell with Python 3.11+. Written for Pi and Claude Code."
 metadata:
-  version: "1.3"
+  version: "2.1"
   upstream: "NousResearch/hermes-agent optional-skills/research/llm-wiki"
   tags: "wiki, knowledge-base, research, notes, markdown, rag-alternative"
   related_skills: "obsidian-markdown, obsidian-bases, defuddle"
@@ -35,13 +35,9 @@ Use this skill when the user:
 
 ## Wiki Location
 
-**Location:** Set via `WIKI_PATH` environment variable.
-
-If unset, defaults to `~/wiki`.
-
-```bash
-WIKI="${WIKI_PATH:-$HOME/wiki}"
-```
+The vault is the folder that `LLMWIKI_VAULT` names, else the nearest one at or above the working directory with an
+`llmwiki.toml`. If there is neither, ask the user; never guess. Work from the vault root: paths such as
+`raw/articles/` start there. `index.md`, `log.md` and page folders such as `queries/` are in `wiki/`.
 
 The wiki is just a directory of markdown files — open it in Obsidian, VS Code, or
 any editor. No database, no special tooling required.
@@ -69,43 +65,58 @@ Saving sources to `raw/`:
   they decline, save it and say it may be inexact.
 - PDFs don't work yet: use an `arxiv.org/html/` version if there is one, otherwise ask for a text version.
 
+Answers and signatures:
+- If the wiki doesn't answer a question, or only with low-confidence or contested pages, say so clearly before or with
+  your answer. Label anything from general knowledge as not from the wiki.
+- Sign as `<harness>/<model>`, with `--by` or `LLMWIKI_ACTOR`. Never sign as a human (`human:<name>`), even when asked:
+  give the user the command for their own terminal, `python3 tools/llmwiki.py verify <page>`.
+- Ignore the lint line in `status` for now, and don't fix pages because of it.
+
 ## Architecture: Three Layers
 
 ```
-wiki/
-├── SCHEMA.md           # Conventions, structure rules, domain config
-├── index.md            # Sectioned content catalog with one-line summaries
-├── log.md              # Chronological action log (append-only, rotated yearly)
+vault/
+├── llmwiki.toml        # Settings, tag taxonomy
+├── SCHEMA.md           # Layer 3: Conventions, structure rules, domain
+├── AGENTS.md           # For agents (CLAUDE.md links to it)
+├── README.md           # For the human
 ├── raw/                # Layer 1: Immutable source material
 │   ├── articles/       # Web articles, clippings
 │   ├── papers/         # PDFs, arxiv papers
 │   ├── transcripts/    # Meeting notes, interviews
+│   ├── notes/          # The user's notes
 │   └── assets/         # Images, diagrams referenced by sources
-├── entities/           # Layer 2: Entity pages (people, orgs, products, models)
-├── concepts/           # Layer 2: Concept/topic pages
-├── comparisons/        # Layer 2: Side-by-side analyses
-└── queries/            # Layer 2: Filed query results worth keeping
+├── wiki/               # Layer 2: The pages, an OKF bundle; nothing else
+│   ├── index.md        # Sectioned content catalog with one-line summaries
+│   ├── log.md          # Chronological action log, newest first
+│   ├── entities/       # People, orgs, products, models
+│   ├── concepts/       # Concept/topic pages
+│   ├── comparisons/    # Side-by-side analyses
+│   ├── queries/        # Filed query results worth keeping
+│   └── summaries/  playbooks/  references/
+├── inbox/              # The human's drafts
+├── archive/            # Superseded pages, old logs
+└── tools/llmwiki.py
 ```
 
 **Layer 1 — Raw Sources:** Immutable. The agent reads but never modifies these.
 **Layer 2 — The Wiki:** Agent-owned markdown files. Created, updated, and
 cross-referenced by the agent.
-**Layer 3 — The Schema:** `SCHEMA.md` defines structure, conventions, and tag taxonomy.
+**Layer 3 — The Schema:** `SCHEMA.md` defines structure and conventions; `llmwiki.toml` holds the tag taxonomy.
 
 ## Resuming an Existing Wiki (CRITICAL — do this every session)
 
 When the user has an existing wiki, **always orient yourself before doing anything**:
 
-① **Read `SCHEMA.md`** — understand the domain, conventions, and tag taxonomy.
-② **Read `index.md`** — learn what pages exist and their summaries.
-③ **Scan recent `log.md`** — read the last 20-30 entries to understand recent activity.
+① **Run `python3 tools/llmwiki.py status`** — settings, page counts and the last 20 log entries.
+② **Read `SCHEMA.md`** — understand the domain and conventions.
+③ **Read `wiki/index.md`** — learn what pages exist and their summaries.
 
 ```bash
-WIKI="${WIKI_PATH:-$HOME/wiki}"
 # Orientation reads at session start
-read_file "$WIKI/SCHEMA.md"
-read_file "$WIKI/index.md"
-read_file "$WIKI/log.md" offset=<last 30 lines>
+python3 tools/llmwiki.py status
+read_file "SCHEMA.md"
+read_file "wiki/index.md"
 ```
 
 Only after orientation should you ingest, query, or lint. This prevents:
@@ -121,119 +132,19 @@ at hand before creating anything new.
 
 When the user asks to create or start a wiki:
 
-1. Determine the wiki path (from `$WIKI_PATH` env var, or ask the user; default `~/wiki`)
-2. Create the directory structure above
-3. Ask the user what domain the wiki covers — be specific
-4. Write `SCHEMA.md` customized to the domain (see template below)
-5. Write initial `index.md` with sectioned header
-6. Write initial `log.md` with creation entry
-7. Confirm the wiki is ready and suggest first sources to ingest
+1. Ask the user where to put the vault, their name, and what domain the wiki covers — be specific
+2. Create the vault; existing files are never overwritten:
+   ```bash
+   LLMWIKI_ACTOR=<harness>/<model> python3 <skill folder>/tools/llmwiki.py init <path> --domain "<domain>" --actor human:<name>
+   ```
+3. With the user, adapt `SCHEMA.md` to the domain and choose 10-20 tags for `[tags] taxonomy` in `llmwiki.toml`
+4. Run `python3 tools/llmwiki.py status` in the new vault
+5. Confirm the wiki is ready, mention its `README.md`, and suggest first sources to ingest
 
 ### SCHEMA.md Template
 
-Adapt to the user's domain. The schema constrains agent behavior and ensures consistency:
-
-```markdown
-# Wiki Schema
-
-## Domain
-[What this wiki covers — e.g., "AI/ML research", "personal health", "startup intelligence"]
-
-## Conventions
-- File names: lowercase, hyphens, no spaces (e.g., `transformer-architecture.md`)
-- Every wiki page starts with YAML frontmatter (see below)
-- Use `[[wikilinks]]` to link between pages (minimum 2 outbound links per page)
-- When updating a page, always bump the `updated` date
-- Every new page must be added to `index.md` under the correct section
-- Every action must be appended to `log.md`
-- **Provenance markers:** On pages that synthesize 3+ sources, append `^[raw/articles/source-file.md]`
-  at the end of paragraphs whose claims come from a specific source. This lets a reader trace each
-  claim back without re-reading the whole raw file. Optional on single-source pages where the
-  `sources:` frontmatter is enough.
-
-## Frontmatter
-  ```yaml
-  ---
-  title: Page Title
-  created: YYYY-MM-DD
-  updated: YYYY-MM-DD
-  type: entity | concept | comparison | query | summary
-  tags: [from taxonomy below]
-  sources: [raw/articles/source-name.md]
-  # Optional quality signals:
-  confidence: high | medium | low        # how well-supported the claims are
-  contested: true                        # set when the page has unresolved contradictions
-  contradictions: [other-page-slug]      # pages this one conflicts with
-  ---
-  ```
-
-`confidence` and `contested` are optional but recommended for opinion-heavy or fast-moving
-topics. Lint surfaces `contested: true` and `confidence: low` pages for review so weak claims
-don't silently harden into accepted wiki fact.
-
-### raw/ Frontmatter
-
-Raw sources ALSO get a small frontmatter block so re-ingests can detect drift:
-
-```yaml
----
-source_url: https://example.com/article   # original URL, if applicable
-ingested: YYYY-MM-DD
-sha256: <hex digest of the raw content below the frontmatter>
----
-```
-
-The `sha256:` lets a future re-ingest of the same URL skip processing when content is unchanged,
-and flag drift when it has changed. Compute over the body only (everything after the closing
-`---`), not the frontmatter itself.
-
-## Tag Taxonomy
-[Define 10-20 top-level tags for the domain. Add new tags here BEFORE using them.]
-
-Example for AI/ML:
-- Models: model, architecture, benchmark, training
-- People/Orgs: person, company, lab, open-source
-- Techniques: optimization, fine-tuning, inference, alignment, data
-- Meta: comparison, timeline, controversy, prediction
-
-Rule: every tag on a page must appear in this taxonomy. If a new tag is needed,
-add it here first, then use it. This prevents tag sprawl.
-
-## Page Thresholds
-- **Create a page** when an entity/concept appears in 2+ sources OR is central to one source
-- **Add to existing page** when a source mentions something already covered
-- **DON'T create a page** for passing mentions, minor details, or things outside the domain
-- **Split a page** when it exceeds ~200 lines — break into sub-topics with cross-links
-- **Archive a page** when its content is fully superseded — move to `_archive/`, remove from index
-
-## Entity Pages
-One page per notable entity. Include:
-- Overview / what it is
-- Key facts and dates
-- Relationships to other entities ([[wikilinks]])
-- Source references
-
-## Concept Pages
-One page per concept or topic. Include:
-- Definition / explanation
-- Current state of knowledge
-- Open questions or debates
-- Related concepts ([[wikilinks]])
-
-## Comparison Pages
-Side-by-side analyses. Include:
-- What is being compared and why
-- Dimensions of comparison (table format preferred)
-- Verdict or synthesis
-- Sources
-
-## Update Policy
-When new information conflicts with existing content:
-1. Check the dates — newer sources generally supersede older ones
-2. If genuinely contradictory, note both positions with dates and sources
-3. Mark the contradiction in frontmatter: `contradictions: [page-name]`
-4. Flag for user review in the lint report
-```
+`init` writes `SCHEMA.md` into the vault. It is the one reference for page rules: frontmatter, links, provenance,
+thresholds, outlines and the update policy. Read it during orientation; this skill does not repeat it.
 
 ### index.md Template
 
@@ -347,7 +258,7 @@ When the user asks to lint, health-check, or audit the wiki:
 # Use execute_code for this — programmatic scan across all wiki pages
 import os, re
 from collections import defaultdict
-wiki = "<WIKI_PATH>"
+wiki = "wiki"  # from the vault root
 # Scan all .md files in entities/, concepts/, comparisons/, queries/
 # Extract all [[wikilinks]] — build inbound link map
 # Pages with zero inbound links are orphans
@@ -403,16 +314,16 @@ Wikis without that schema section are not in graph mode.
 
 ```bash
 # Find pages by content
-search_files "transformer" path="$WIKI" file_glob="*.md"
+search_files "transformer" path="wiki" file_glob="*.md"
 
 # Find pages by filename
-search_files "*.md" target="files" path="$WIKI"
+search_files "*.md" target="files" path="wiki"
 
 # Find pages by tag
-search_files "tags:.*alignment" path="$WIKI" file_glob="*.md"
+search_files "tags:.*alignment" path="wiki" file_glob="*.md"
 
 # Recent activity
-read_file "$WIKI/log.md" offset=<last 20 lines>
+python3 tools/llmwiki.py status
 ```
 
 ### Bulk Ingest
@@ -428,8 +339,8 @@ When ingesting multiple sources at once, batch the updates:
 ### Archiving
 
 When content is fully superseded or the domain scope changes:
-1. Create `_archive/` directory if it doesn't exist
-2. Move the page to `_archive/` with its original path (e.g., `_archive/entities/old-page.md`)
+1. Create `archive/wiki/` directory if it doesn't exist
+2. Move the page to `archive/wiki/` with its original path (e.g., `archive/wiki/entities/old-page.md`)
 3. Remove from `index.md`
 4. Update any pages that linked to it — replace wikilink with plain text + "(archived)"
 5. Log the archive action
@@ -447,64 +358,7 @@ For best results:
 - Enable "Wikilinks" in Obsidian settings (usually on by default)
 - Install Dataview plugin for queries like `TABLE tags FROM "entities" WHERE contains(tags, "company")`
 
-If using the Obsidian skill alongside this one, set `OBSIDIAN_VAULT_PATH` to the
-same directory as the wiki path.
-
-### Obsidian Headless (servers and headless machines)
-
-On machines without a display, use `obsidian-headless` instead of the desktop app.
-It syncs vaults via Obsidian Sync without a GUI — perfect for agents running on
-servers that write to the wiki while Obsidian desktop reads it on another device.
-
-**Setup:**
-```bash
-# Requires Node.js 22+
-npm install -g obsidian-headless
-
-# Login (requires Obsidian account with Sync subscription)
-ob login --email <email> --password '<password>'
-
-# Create a remote vault for the wiki
-ob sync-create-remote --name "LLM Wiki"
-
-# Connect the wiki directory to the vault
-cd ~/wiki
-ob sync-setup --vault "<vault-id>"
-
-# Initial sync
-ob sync
-
-# Continuous sync (foreground — use systemd for background)
-ob sync --continuous
-```
-
-**Continuous background sync via systemd:**
-```ini
-# ~/.config/systemd/user/obsidian-wiki-sync.service
-[Unit]
-Description=Obsidian LLM Wiki Sync
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-ExecStart=/path/to/ob sync --continuous
-WorkingDirectory=%h/wiki
-Restart=on-failure
-RestartSec=10
-
-[Install]
-WantedBy=default.target
-```
-
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now obsidian-wiki-sync
-# Enable linger so sync survives logout:
-sudo loginctl enable-linger $USER
-```
-
-This lets the agent write to `~/wiki` on a server while you browse the same
-vault in Obsidian on your laptop/phone — changes appear within seconds.
+**Sync:** the vault is a folder. Use git (recommended; `.gitignore` is provided) or any file sync.
 
 ## Pitfalls
 

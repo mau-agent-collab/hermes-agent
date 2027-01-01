@@ -1,0 +1,49 @@
+# llmwiki.toml — machine-readable config read by tools/llmwiki.py.
+# SCHEMA.md explains the conventions in prose; this file is what lint enforces.
+
+[vault]
+okf_version = "0.3"
+bundle = "wiki"                  # the OKF bundle root inside the vault
+domain = "{{DOMAIN}}"
+default_actor = "{{ACTOR}}"      # the human; signs only what the human runs in their own terminal
+agent_actor = "agent/unknown"    # signs for an agent that gives no name with --by or LLMWIKI_ACTOR, e.g. pi/qwen3.5-27b
+
+[layout]
+# 2: wiki/index.md lists domains; wiki/<domain>/index.md lists that domain's pages by type.
+# 3: adds wiki/<domain>/<type>/index.md; the domain index then lists type folders.
+# Change it, then run `python3 tools/llmwiki.py index` — pages and links don't move.
+index_depth = 2
+# true: `new` files a page in wiki/<first domain>/<type>/. false: in wiki/<type>/.
+# Only affects new pages. Both places are valid for any page.
+domain_folders = {{DOMAIN_FOLDERS}}
+
+# Areas of your work. A page belongs to the domains in its `x-wiki-domains` list, wherever it lives.
+# Leave empty for a wiki without domains. Keys are written in pages: rename the title, not the key.
+[domains]
+{{DOMAINS_TOML}}
+
+# page type -> folder inside wiki/ (or inside each domain folder)
+[types]
+entity = "entities"
+concept = "concepts"
+comparison = "comparisons"
+query = "queries"
+summary = "summaries"
+playbook = "playbooks"
+reference = "references"
+
+[tags]
+# 10-20 top-level tags. Add a tag here BEFORE using it on a page.
+taxonomy = [
+  "person", "organization", "tool", "standard",
+  "method", "pattern", "workflow",
+  "comparison", "timeline", "open-question",
+]
+
+[limits]
+max_page_lines = 200
+min_outbound_links = 2
+stale_days = 90
+log_rotate_entries = 500
+mass_update_confirm = 10
+max_page_domains = 3            # above this, lint adds a note for the human; nothing is blocked
